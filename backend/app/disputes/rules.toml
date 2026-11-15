@@ -1,0 +1,188 @@
+# PayTrace dispute rules.
+#
+# Every deadline and compensation figure is data, so it can be reviewed without
+# touching code. `verify_against_current_circular = true` means the rule has NOT
+# been checked against the current RBI circular in this demo: the UI and every
+# draft must show it as unverified. Each rule also carries the source it was
+# seeded from. Nothing here is legal advice, and all data is simulated.
+
+version = 1
+checked_on = 2026-11-12
+circular_check = "Seeded from RBI's harmonisation-of-TAT framework (September 2019). Not verified against the current circular. Treat every flagged rule as unverified until a person checks the latest RBI circular."
+
+[policy]
+# Deadlines are calendar days. A real filing calendar would need bank holidays.
+calendar_days = true
+
+[template]
+subject = "Complaint: {case_title} on {account} — {amount}"
+body = """Dear Sir or Madam,
+
+I am writing about the following issue on my account, {account}: {case_title_lower}.
+
+{problem}
+
+{request}
+
+What my records show:
+- Amount: {amount}
+- Reference: {reference}
+- Date of the event: {event_date}
+- Status: {status}
+- Why this was raised: {reason}
+- Other party: {counterparty}
+
+The rule I applied:
+- Response deadline: {deadline} ({deadline_state})
+- Compensation: {compensation}
+- Remedy sought: {remedy}
+- Source: {rule_source}
+- Verification: {verification}
+
+This complaint was drafted on {draft_date} from simulated PayTrace data. It has
+not been sent to any bank, and PayTrace is not connected to a real payment
+system.
+
+Yours faithfully,
+{account}
+"""
+
+[[rules]]
+id = "failed-payment-return"
+case_kind = "failed_payment"
+title = "Failed payment not returned"
+deadline_days = 1
+compensation_per_day_paise = 10000
+compensation_cap_paise = 1000000
+remedy = "refund"
+problem = "A payment of {amount} to {counterparty} on {event_date} failed, and my records show that the money has not been returned to {account}."
+request = "Please confirm the final status of this payment, return the {amount} to my account if it left, and pay the compensation due for the delay."
+source = "RBI/2019-20/194 DPSS.CO.PD No.629/02.01.014/2019-20 (20 September 2019), harmonisation of TAT and compensation for failed transactions; UPI TAT of T+1."
+verify_against_current_circular = true
+verification_note = "Confirm the current UPI TAT and the current per-day compensation and per-transaction cap in the latest RBI circular."
+
+[[rules]]
+id = "missing-entry-correction"
+case_kind = "missing"
+title = "Ledger entry missing from the bank statement"
+deadline_days = 1
+compensation_per_day_paise = 10000
+compensation_cap_paise = 1000000
+remedy = "correction"
+problem = "My records show {amount} moving on {event_date} under reference {reference}, but the bank statement has no line for it."
+request = "Please either show this {amount} on my statement or confirm that it did not reach my account, and correct the record."
+source = "RBI/2019-20/194 DPSS.CO.PD No.629/02.01.014/2019-20 (20 September 2019), harmonisation of TAT and compensation for failed transactions."
+verify_against_current_circular = true
+verification_note = "Confirm the current TAT and compensation for a transaction the bank has not recorded, in the latest RBI circular."
+
+[[rules]]
+id = "amount-mismatch-refund"
+case_kind = "amount_mismatch"
+title = "Bank amount differs from our record"
+deadline_days = 1
+compensation_per_day_paise = 10000
+compensation_cap_paise = 1000000
+remedy = "refund"
+problem = "The bank record for reference {reference} on {event_date} does not agree with my {amount} record, and the difference has not been returned."
+request = "Please confirm the correct amount and return any difference to my account without delay."
+source = "RBI/2019-20/194 DPSS.CO.PD No.629/02.01.014/2019-20 (20 September 2019), harmonisation of TAT and compensation for failed transactions."
+verify_against_current_circular = true
+verification_note = "Confirm how the current RBI circular treats a partial or incorrect posting, and the applicable TAT and compensation."
+
+[[rules]]
+id = "duplicate-line-reversal"
+case_kind = "duplicate"
+title = "Possible duplicate bank line"
+deadline_days = 1
+compensation_per_day_paise = 10000
+compensation_cap_paise = 1000000
+remedy = "refund"
+problem = "The bank statement appears to contain a duplicate line for {amount} on {event_date}, in addition to the line already matched."
+request = "Please confirm whether this is a duplicate and reverse it, with compensation for the delay, if it is."
+source = "RBI/2019-20/194 DPSS.CO.PD No.629/02.01.014/2019-20 (20 September 2019), harmonisation of TAT and compensation for failed transactions."
+verify_against_current_circular = true
+verification_note = "Confirm the current TAT and compensation for an erroneous duplicate debit in the latest RBI circular."
+
+[[rules]]
+id = "unexpected-entry-reversal"
+case_kind = "unexpected"
+title = "Bank line with no matching record"
+deadline_days = 1
+compensation_per_day_paise = 10000
+compensation_cap_paise = 1000000
+remedy = "refund"
+problem = "The bank statement shows {amount} on {event_date} with no matching record in my ledger."
+request = "Please explain this entry and reverse it with compensation if it was not authorised."
+source = "RBI/2019-20/194 DPSS.CO.PD No.629/02.01.014/2019-20 (20 September 2019), harmonisation of TAT and compensation for failed transactions."
+verify_against_current_circular = true
+verification_note = "Confirm the current TAT and compensation for an unauthorised or erroneous debit in the latest RBI circular."
+
+[[rules]]
+id = "date-drift-correction"
+case_kind = "date_outside_window"
+title = "Bank value date outside the matching window"
+deadline_days = 3
+compensation_per_day_paise = 0
+compensation_cap_paise = 0
+remedy = "correction"
+problem = "The bank dated a movement of {amount} on {event_date}, outside the window I use to reconcile it."
+request = "Please confirm the value date and correct it if it is wrong."
+source = "PayTrace reconciliation policy (internal). No RBI entitlement is claimed by this rule."
+verify_against_current_circular = true
+verification_note = "This is an internal review deadline, not a statutory entitlement. Confirm whether the current RBI circular sets a different deadline or remedy."
+
+[[rules]]
+id = "reference-mismatch-review"
+case_kind = "reference_only"
+title = "Reference matches but amount or date does not"
+deadline_days = 3
+compensation_per_day_paise = 0
+compensation_cap_paise = 0
+remedy = "review"
+problem = "Reference {reference} appears on a bank line, but its amount or date does not agree with my {amount} record from {event_date}."
+request = "Please confirm which transaction this line belongs to and correct the record if needed."
+source = "PayTrace reconciliation policy (internal). No RBI entitlement is claimed by this rule."
+verify_against_current_circular = true
+verification_note = "This is an internal review deadline, not a statutory entitlement. Confirm whether the current RBI circular sets a different deadline or remedy."
+
+[[rules]]
+id = "unresolved-line-review"
+case_kind = "unresolved"
+title = "Bank line that cannot be matched safely"
+deadline_days = 3
+compensation_per_day_paise = 0
+compensation_cap_paise = 0
+remedy = "review"
+problem = "A bank line dated {event_date} is close to my {amount} record, but there is not enough evidence to match it safely."
+request = "Please identify this line and confirm whether it relates to my record."
+source = "PayTrace reconciliation policy (internal). No RBI entitlement is claimed by this rule."
+verify_against_current_circular = true
+verification_note = "This is an internal review deadline, not a statutory entitlement. Confirm whether the current RBI circular sets a different deadline or remedy."
+
+[[rules]]
+id = "ambiguous-match-review"
+case_kind = "ambiguous"
+title = "More than one bank line could match"
+deadline_days = 3
+compensation_per_day_paise = 0
+compensation_cap_paise = 0
+remedy = "review"
+problem = "More than one bank line could correspond to my {amount} record dated {event_date}, so none was matched automatically."
+request = "Please identify which line settles my record and correct any duplicate."
+source = "PayTrace reconciliation policy (internal). No RBI entitlement is claimed by this rule."
+verify_against_current_circular = true
+verification_note = "This is an internal review deadline, not a statutory entitlement. Confirm whether the current RBI circular sets a different deadline or remedy."
+
+[[rules]]
+id = "unreadable-row-clarification"
+case_kind = "unreadable"
+title = "Statement row could not be read"
+deadline_days = 3
+compensation_per_day_paise = 0
+compensation_cap_paise = 0
+remedy = "correction"
+problem = "A row of the bank statement could not be read, so I cannot confirm what it records or whether it affects {account}."
+request = "Please provide a readable copy of the affected row and confirm the entries it contains."
+source = "PayTrace statement-handling policy (internal). No RBI entitlement is claimed by this rule."
+verify_against_current_circular = true
+verification_note = "This is an internal statement-handling rule. Confirm whether the current RBI circular imposes a different deadline for furnishing a readable statement."

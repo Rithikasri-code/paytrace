@@ -227,8 +227,11 @@ demo and is unauthenticated.
 - **Failed payments are queued only for the payer.** A payee receiving a failed
   payment has no ledger item and no case.
 - **Only `failed` payments are covered.** `pending`, `initiated`, and `unknown`
-  payments must be resolved first. Refunds have no resolve endpoint, so an
-  interrupted refund still has no case (see [bank.md](bank.md#known-limitations)).
+  payments must be resolved first. An interrupted refund has its own resolve
+  endpoint (`POST /api/payments/{payment_id}/refunds/{refund_id}/resolve`), so it
+  is not raised as a failed-payment case. While it is `initiated`, its bank debit
+  is still unexplained in reconciliation and appears as an `unexpected` case;
+  once it is resolved, that case disappears.
 - **Ambiguous rival suppression is a heuristic.** It compares direction, amount
   band, and date window against the ambiguous item; a genuinely unrelated bank
   line with the same amount and date would also be suppressed.

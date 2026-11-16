@@ -40,7 +40,7 @@ arithmetic — without touching real money.
 ## Architecture
 
 ```
-        dashboard (React, read-only)
+        dashboard (React, simulation controls)
                     │ HTTP
                     ▼
              FastAPI  (app.main)
@@ -91,8 +91,11 @@ arithmetic — without touching real money.
   compensation, and complaint wording live in
   [backend/app/disputes/rules.toml](../backend/app/disputes/rules.toml), not in
   code.
-- **A read-only dashboard** (React, Phase 6) renders the same API for a
-  demo audience; it moves no money.
+- **A dashboard with simulation controls** (React, Phase 6) renders the same
+  API for a demo audience. It can send a simulated payment, arm a fault, ask
+  about a refund, run reconciliation, and evaluate disputes through the
+  simulation endpoints; it never edits ledger rows, payment identities, or
+  statuses directly.
 
 ### What PostgreSQL enforces versus what code enforces
 
@@ -103,8 +106,8 @@ arithmetic — without touching real money.
 | A reversal mirrors its original exactly; no double reversal | Triggers |
 | One payment per request key | Unique constraint; races are decided by the DB |
 | Payment status moves only along legal transitions | Trigger-checked transition table (14 allowed transitions out of 36 possible pairs) |
-| Cumulative refunds cannot exceed the payment | Check constraint plus a `FOR UPDATE` row lock |
-| Only a `succeeded` payment can be refunded | Check constraint, including a refund inserted directly as `failed` |
+| Cumulative refunds cannot exceed the payment | Trigger `paytrace_assert_refund_within_payment` under a `FOR UPDATE` row lock (raises `ck_refunds_total_within_payment`) |
+| Only a `succeeded` payment can be refunded | The same trigger (raises `ck_refunds_payment_succeeded`), including a refund inserted directly as `failed` |
 | Refund request keys are single-use | Unique constraint |
 | A settled payment or refund links the right journal | Deferred constraint triggers check kind, amount, and accounts at commit |
 | Balanced-book integrity report | Derived query (`GET /api/ledger/integrity`) |
@@ -275,7 +278,7 @@ is passed, and at the development database `paytrace` unless
 
 ## What was verified
 
-The backend suite (373 tests after Phase A) runs against real
+The backend suite (374 tests after Phase A) runs against real
 PostgreSQL so triggers, constraints, and deferred checks are exercised:
 
 - every database rule above, including append-only protection, reversal

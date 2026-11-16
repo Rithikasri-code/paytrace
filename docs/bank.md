@@ -238,6 +238,20 @@ finish the refund.
 for the cap, so the refundable remainder is
 `amount_paise - refunded_paise - refund_pending_paise`.
 
+### What a waiting refund looks like
+
+While a refund is `initiated`, the bank has already debited the original payee
+but the app has posted no refund journal. Reconciliation for that account is
+therefore not reconciled: the bank debit is an unexplained (`unexpected`) line.
+The dispute queue turns that line into one `unexpected` case with the refund
+reference and amount, its deadline, and no compensation while it is not overdue.
+The same money is not also raised as a failed-payment case.
+
+After the refund is resolved to `succeeded`, the refund journal matches the bank
+debit, the account reconciles, and that case disappears. A refund resolved to
+`failed` moved no money, so neither a journal nor an unexplained bank line
+remains. The queue is recomputed on each request; nothing is stored.
+
 The service also takes the payment row lock before inserting the refund. The
 lock serialises concurrent refunds; the trigger is the race-proof guarantee.
 
@@ -249,7 +263,7 @@ lock serialises concurrent refunds; the trigger is the race-proof guarantee.
 | `GET /api/payments/{id}` | Detail including `refunded_paise`, `refund_pending_paise`, and the refund list |
 | `POST /api/payments/{id}/resolve` | Ask the bank and apply the answer |
 | `POST /api/payments/{id}/refunds` | Refund part or all of a payment. `201` created, `200` replay, `202` waiting on the bank, `409` not allowed / over the cap / key reuse, `503` refund crash |
-| `POST /api/payments/{id}/refunds/{refund_id}/resolve` | Finish a refund the bank has not answered. `200` resolved or already terminal, `202` still unknown, `404` refund not found, `409` wrong payment / not resumable |
+| `POST /api/payments/{id}/refunds/{refund_id}/resolve` | Finish a refund the bank has not answered. `200` resolved or already terminal, `202` still unknown, `404` unknown payment or a refund that does not belong to it, `409` the payment is no longer refundable / illegal transition |
 | `GET /api/simulation/scenarios` | The fault catalog, including the refund drill |
 | `GET /api/simulation/state` | Armed queue, seed, and the bank's total |
 | `POST /api/simulation/faults` | Arm a fault for the next `times` payments |
@@ -276,8 +290,8 @@ the rest of this demo and must not be exposed outside a local simulation.
 | The app never guesses a bank outcome | App | Only `_apply_bank_view` writes a journal, and only from a bank answer |
 | Refund request key is unique | DB | `uq_refunds_request_key` |
 | Refund key reuse with a different amount is rejected | App | Fingerprint comparison |
-| Refunds cannot exceed the payment | DB | `trg_refunds_within_payment`, constraint `ck_refunds_total_within_payment` |
-| Only a succeeded payment can be refunded | DB | Same trigger, constraint `ck_refunds_payment_succeeded`, including an insert written directly as `failed` |
+| Refunds cannot exceed the payment | DB | `trg_refunds_within_payment` under a `FOR UPDATE` row lock; raises `ck_refunds_total_within_payment` |
+| Only a succeeded payment can be refunded | DB | The same trigger, raising `ck_refunds_payment_succeeded`, including an insert written directly as `failed` |
 | A settled payment links the right journal | DB | Deferred `trg_payments_journal_link` / `ck_payments_journal_link`: kind `transfer`, one debit from the payer, one credit to the payee, both for the payment amount |
 | A settled refund links the right journal | DB | Deferred `trg_refunds_journal_link` / `ck_refunds_journal_link`: kind `refund`, one debit from the original payee, one credit to the payer, both for the refund amount |
 | A refund links at most one journal, once | DB + App | `uq_refunds_ledger_transaction`; the identity trigger freezes an already-set link; `resolve_refund` posts only when the link is absent |

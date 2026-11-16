@@ -19,8 +19,10 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.bank.service import SimulatedBank
+from app.disputes.models import CaseKind
 from app.disputes.service import build_queue
 from app.payments.service import fingerprint_refund
+from app.reconciliation.models import MatchKind, MatchStatus
 from app.reconciliation.service import reconcile_account
 from tests.helpers import assert_money_conserved, seed_wallet
 
@@ -83,11 +85,15 @@ def test_timeout_leaves_the_refund_waiting_and_resolve_completes_it(
 
     waiting = _refund(client, payment["id"], "refund-1", 4_000)
 
+    # 202 is the clear, non-500 answer: the refund is recorded and recoverable.
     assert waiting.status_code == 202, waiting.text
     body = waiting.json()
     assert body["status"] == "initiated"
     assert body["ledger_transaction_id"] is None
-    assert "/resolve" in body["next_step"]
+    assert (
+        "POST /api/payments/{payment_id}/refunds/{refund_id}/resolve"
+        in body["next_step"]
+    )
     refund_id = body["id"]
 
     detail = client.get(f"/api/payments/{payment['id']}").json()
@@ -171,6 +177,46 @@ def test_retrying_the_same_refund_key_asks_the_bank_instead_of_waiting_forever(
     assert second.json()["id"] == first.json()["id"]
     assert second.json()["status"] == "succeeded"
     assert second.json()["next_step"] is None
+    assert _count(clean_db, "refunds") == 1
+    assert _count(clean_db, "ledger_transactions WHERE kind = 'refund'") == 1
+    assert_money_conserved(client, bank, expected_bank_total=100_000)
+
+
+def test_replaying_a_succeeded_refund_does_not_call_the_bank_again(
+    client: TestClient,
+    session: Session,
+    bank: SimulatedBank,
+    clean_db: Engine,
+    monkeypatch,
+):
+    _, payment = _settle(client, session, bank)
+    first = _refund(client, payment["id"], "refund-settled-replay", 4_000)
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "succeeded"
+
+    calls = {"initiate": 0, "get": 0}
+    real_initiate = bank.initiate_transfer
+    real_get = bank.get_transfer
+
+    def counting_initiate(*args, **kwargs):
+        calls["initiate"] += 1
+        return real_initiate(*args, **kwargs)
+
+    def counting_get(*args, **kwargs):
+        calls["get"] += 1
+        return real_get(*args, **kwargs)
+
+    monkeypatch.setattr(bank, "initiate_transfer", counting_initiate)
+    monkeypatch.setattr(bank, "get_transfer", counting_get)
+
+    replay = _refund(client, payment["id"], "refund-settled-replay", 4_000)
+
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == first.json()["id"]
+    assert replay.json()["status"] == "succeeded"
+    assert replay.json()["next_step"] is None
+    # A terminal refund is answered from the app's record; the bank is not asked.
+    assert calls == {"initiate": 0, "get": 0}
     assert _count(clean_db, "refunds") == 1
     assert _count(clean_db, "ledger_transactions WHERE kind = 'refund'") == 1
     assert_money_conserved(client, bank, expected_bank_total=100_000)
@@ -378,20 +424,65 @@ def test_a_stuck_refund_is_visible_to_reconciliation_and_the_dispute_queue(
     _arm(client, "refund_timeout_after_settle")
     refund_id = _refund(client, payment["id"], "refund-visible", 4_000).json()["id"]
 
+    # While the refund is initiated the bank has debited the merchant but the
+    # app has posted no refund journal. The statement debit is unexplained, so
+    # the account is unreconciled and the queue raises one `unexpected` case.
     while_stuck = reconcile_account(
         session, wallet.merchant.id, style="clean", bank=bank
     )
-    assert while_stuck.report.summary.reconciled is False
-    assert while_stuck.report.summary.unexpected_lines == 1
-    queue_while_stuck = build_queue(session, account_id=wallet.merchant.id, bank=bank)
-    assert queue_while_stuck.summary.cases >= 1
+    stuck_summary = while_stuck.report.summary
+    assert stuck_summary.reconciled is False
+    assert stuck_summary.unexpected_lines == 1
+    assert stuck_summary.mismatched_items == 0
+    assert stuck_summary.missing_items == 0
+    unexpected = [
+        entry
+        for entry in while_stuck.report.entries
+        if entry.kind is MatchKind.UNEXPECTED
+    ]
+    assert len(unexpected) == 1
+    assert unexpected[0].status is MatchStatus.MISMATCHED
+    assert unexpected[0].ledger_items == ()
+    assert [
+        (line.reference, line.direction.value, line.amount_paise)
+        for line in unexpected[0].bank_lines
+    ] == [("refund:refund-visible", "debit", 4_000)]
+
+    queue_while_stuck = build_queue(
+        session, account_id=wallet.merchant.id, bank=bank
+    )
+    stuck_queue_summary = queue_while_stuck.summary
+    assert stuck_queue_summary.cases == 1
+    assert stuck_queue_summary.failed_payments == 0
+    assert stuck_queue_summary.reconciliation_mismatches == 1
+    assert stuck_queue_summary.overdue == 0
+    assert stuck_queue_summary.due_today == 0
+    assert stuck_queue_summary.upcoming == 1
+    assert stuck_queue_summary.compensation_paise == 0
+    assert stuck_queue_summary.unverified == 1
+    stuck_case = queue_while_stuck.cases[0]
+    assert stuck_case.case_kind is CaseKind.UNEXPECTED
+    assert stuck_case.reference == "refund:refund-visible"
+    assert stuck_case.amount_paise == 4_000
+    assert stuck_case.status == "mismatched"
+    assert stuck_case.overdue is False
+    assert stuck_case.compensation_paise == 0
 
     assert _resolve(client, payment["id"], refund_id).status_code == 200
 
+    # After resolution the refund journal matches the bank's debit: nothing is
+    # unexplained and the dispute queue is empty again.
     after = reconcile_account(session, wallet.merchant.id, style="clean", bank=bank)
     assert after.report.summary.reconciled is True, [
         entry.reason for entry in after.report.entries
     ]
+    assert after.report.summary.unexpected_lines == 0
+    assert after.report.summary.mismatched_items == 0
+    assert after.report.summary.missing_items == 0
+    assert all(
+        entry.status is MatchStatus.MATCHED for entry in after.report.entries
+    )
     queue_after = build_queue(session, account_id=wallet.merchant.id, bank=bank)
     assert queue_after.summary.cases == 0
+    assert queue_after.summary.reconciliation_mismatches == 0
     assert queue_after.summary.compensation_paise == 0

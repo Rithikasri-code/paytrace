@@ -2,6 +2,28 @@
 
 Short entries per phase. Dates are the day the phase was verified locally.
 
+## Phase A (remaining) — 2026-11-16
+
+- **Docs match refund recovery.** Removed the claim that an interrupted refund
+  had no recovery route, described what reconciliation and the dispute queue show
+  while a refund is `initiated`, corrected the refund resolve status codes, and
+  stopped describing the dashboard as display-only. The refund cap and
+  succeeded-payment rules now name the trigger that enforces them.
+- **Refund failure paths proven.** Tests assert a timeout returns `202` with the
+  exact resolve endpoint, replaying a succeeded refund key makes no bank call,
+  and a waiting refund appears as one unexpected reconciliation line and one
+  unexpected dispute case until it is resolved. Raw-SQL guards and concurrent
+  refund resolve tests were already present.
+- **README.** The CI badge points at the real repository instead of a
+  placeholder; the test count is 374.
+- **Alembic round trip.** `upgrade head → downgrade 0003 → upgrade head` was
+  checked on an empty throwaway database and on one containing payments and
+  refunds, without touching `paytrace`.
+- **`SELF_AUDIT.md`.** Regenerated from the current migrations, services, and
+  tests: rule-by-rule enforcement, weak tests, unverified documentation claims,
+  and corrected earlier claims.
+- **Licence.** Remains MIT; no change was made.
+
 ## Phase A — 2026-11-15
 
 - **Refund recovery.** `POST /api/payments/{payment_id}/refunds/{refund_id}/resolve`

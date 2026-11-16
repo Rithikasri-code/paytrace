@@ -1,13 +1,10 @@
 # PayTrace
 
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/Rithikasri-code/paytrace/actions/workflows/ci.yml/badge.svg)](https://github.com/Rithikasri-code/paytrace/actions/workflows/ci.yml)
 
 A payments reliability toolkit for the Indian UPI/bank context. PayTrace is a
 simulation: it never connects to a real bank, UPI switch, or payment network.
 Released under the [MIT licence](LICENSE).
-
-> Replace `OWNER/REPO` in the CI badge with the repository that hosts this
-> project; the workflow itself is [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 The build follows seven phases. **All seven are complete**: ledger, payment
 API, simulated bank with failure injection and refunds, reconciliation,
@@ -310,7 +307,7 @@ Alembic migrations. Tests therefore work on both fresh and older volumes.
 
 The suite runs against real PostgreSQL so triggers, constraints, and deferred
 checks are exercised. It recreates the test schema through Alembic. The current
-suite has 373 tests. Of those, 130 cover reconciliation — the labelled tricky
+suite has 374 tests. Of those, 130 cover reconciliation — the labelled tricky
 cases and their accuracy report, the CSV parser, the messy export and its
 distortions, and the end-to-end API against real payments and refunds — 50
 cover disputes: rule-book coverage and validation, every case kind, deadline
